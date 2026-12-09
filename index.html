@@ -370,7 +370,7 @@
                         <li>基本点：<b>(制限時間 - 通り抜けた秒数) × 100pt</b>（＝残り秒数 × 100pt）。</li>
                         <li><b>前面に一度も当たらず</b>通過すると「ボーナス中！」が発動（側面接触はセーフ！）。</li>
                         <li><b>連続ボーナス中身</b>：ボーナス中は <b>基本点が2倍</b> になり、さらに <b>連続ノーヒット回数 × 15pt</b> が毎回加算されます！</li>
-                        <li><b>50本目以降</b>：「石柵・石柵・木柵」「木柵・石柵・石柵」のように片側にしか通り抜けられない配置がランダム発生します。</li>
+                        <li><b>50本目以降</b>：「石柵・石柵・木柵」「木柵・石柵・石柵」のように片側にしか通り抜けられない配置がランダム発生します（同じ側の隙間が連続しないよう制御）。</li>
                         <li><b>時間帯変化</b>：1〜50本目は朝、51〜100本目は夕方、101本目以降は夜（松明点灯・125本目以降は2本間隔）へ変化します。</li>
                     </ul>
                 </div>
@@ -867,6 +867,7 @@
           gateZList: [],
           nextGateZ: 1,
           lastWoodPos: -1,
+          lastNormalSide: null,  // 直前のNORMALゲートで通行可能だった側 ('left' | 'right' | null)
           currentTargetZ: 1,
           speedBoostTimer: 0,
           keys: { left: false, right: false }
@@ -1041,13 +1042,48 @@
 
             let pattern;
             if (state.mode === 'normal') {
-              // 50本目(gateIndex >= 49)から、「石柵・石柵・木柵」「木柵・石柵・石柵」の片側限定パターンをランダム発生
-              if (gateIndex >= 49 && Math.random() < 0.45) {
-                pattern = Math.random() < 0.5
-                  ? ['stone', 'stone', 'wood']
-                  : ['wood', 'stone', 'stone'];
+              // どの列に「石・木」または「木・石」の隙間ができるかを判定（直前と同じ側が連続しないようにする）
+              const candidates = [
+                { pat: ['stone', 'wood', 'stone'], openSides: ['left', 'right'] },
+                { pat: ['wood', 'stone', 'wood'], openSides: ['left', 'right'] }
+              ];
+              // 50本目(gateIndex >= 49)から、「石柵・石柵・木柵」「木柵・石柵・石柵」の片側限定パターンを候補に追加
+              if (gateIndex >= 49) {
+                candidates.push({ pat: ['stone', 'stone', 'wood'], openSides: ['right'] });
+                candidates.push({ pat: ['wood', 'stone', 'stone'], openSides: ['left'] });
+              }
+
+              // 直前のゲートが片側限定だった場合、同じ側の隙間しか開かないパターン（「木柵・石柵」や「石柵・木柵」の同じ位置での連続）を除外
+              const valid = candidates.filter(c => {
+                if (!state.lastNormalSide) return true;
+                return !(c.openSides.length === 1 && c.openSides[0] === state.lastNormalSide);
+              });
+
+              // 50本目以降は片側限定パターンを約45%の確率で優先選択し、それ以外は通常パターンから選択
+              let chosen;
+              const oneSidedValid = valid.filter(c => c.openSides.length === 1);
+              const twoSidedValid = valid.filter(c => c.openSides.length === 2);
+
+              if (oneSidedValid.length > 0 && Math.random() < 0.45) {
+                chosen = oneSidedValid[Math.floor(Math.random() * oneSidedValid.length)];
               } else {
-                pattern = (gateIndex % 2 === 0) ? ['stone', 'wood', 'stone'] : ['wood', 'stone', 'wood'];
+                // 通常パターンは直前と交互（石・木・石 ⇔ 木・石・木）になるよう優先選択
+                const prevRow = gateIndex > 0 ? state.rows.get(state.gateZList[gateIndex - 1]) : null;
+                const prevMid = prevRow && prevRow.pattern ? prevRow.pattern[1] : null;
+                const preferred = twoSidedValid.find(c => c.pat[1] !== prevMid);
+                chosen = preferred || twoSidedValid[0] || valid[0];
+              }
+
+              pattern = chosen.pat;
+
+              // 今回のゲートでプレイヤーが必ず移動する先（または片側限定ならその側）を記録
+              if (chosen.openSides.length === 1) {
+                state.lastNormalSide = chosen.openSides[0];
+              } else if (state.lastNormalSide) {
+                // 直前が片側限定だった場合、今回は反対側へ移動するため反対側を記録
+                state.lastNormalSide = state.lastNormalSide === 'left' ? 'right' : 'left';
+              } else {
+                state.lastNormalSide = null;
               }
             } else {
               // HARDモード：木柵1つ・石柵4つ（同じ位置の連続出現を回避）
@@ -1210,6 +1246,7 @@
           state.gateZList = [];
           state.nextGateZ = 1;
           state.lastWoodPos = -1;
+          state.lastNormalSide = null;
         }
 
         // ========================================================================
