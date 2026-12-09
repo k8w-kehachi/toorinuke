@@ -433,6 +433,89 @@
 
     <script>
         // ========================================================================
+        // 1. 効果音 (Web Audio API: 通り抜け・ボーナス・環境音・祝砲)
+        // ========================================================================
+        class SoundEngine {
+          constructor() {
+            this.ctx = null;
+            this.muted = false;
+            this.ambienceTimer = 0;
+          }
+          init() {
+            if (!this.ctx) {
+              const AC = window.AudioContext || window.webkitAudioContext;
+              if (AC) this.ctx = new AC();
+            }
+            if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+          }
+          playTone(freq, type = 'sine', duration = 0.12, gainVal = 0.12, endFreq = null) {
+            if (this.muted) return;
+            this.init();
+            if (!this.ctx) return;
+            try {
+              const now = this.ctx.currentTime;
+              const osc = this.ctx.createOscillator();
+              const gain = this.ctx.createGain();
+              osc.type = type;
+              osc.frequency.setValueAtTime(freq, now);
+              if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+              gain.gain.setValueAtTime(gainVal, now);
+              gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+              osc.connect(gain);
+              gain.connect(this.ctx.destination);
+              osc.start(now);
+              osc.stop(now + duration);
+            } catch (e) {}
+          }
+          playPass(streak = 0) {
+            const boost = Math.min(streak * 18, 360);
+            this.playTone(523.25 + boost, 'triangle', 0.11, 0.14, 783.99 + boost);
+          }
+          playBonusSparkle() {
+            if (this.muted) return;
+            this.playTone(987.77, 'sine', 0.12, 0.13, 1318.51);
+            setTimeout(() => this.playTone(1567.98, 'triangle', 0.18, 0.12, 2093.00), 65);
+          }
+          playBump() { this.playTone(150, 'sawtooth', 0.14, 0.15, 75); }
+          playGameOver() { this.playTone(300, 'sawtooth', 0.38, 0.16, 95); }
+          playMilestone() {
+            if (this.muted) return;
+            const notes = [523.25, 659.25, 783.99, 1046.50];
+            notes.forEach((n, idx) => {
+              setTimeout(() => this.playTone(n, 'triangle', 0.18, 0.14, n * 1.03), idx * 75);
+            });
+          }
+          playCelebration(rank) {
+            if (this.muted) return;
+            const chord = rank === 1
+              ? [523.25, 659.25, 783.99, 1046.50, 1318.51]
+              : [523.25, 659.25, 783.99, 1046.50];
+            chord.forEach((n, idx) => {
+              setTimeout(() => this.playTone(n, 'triangle', 0.28, 0.15, n * 1.02), idx * 90);
+            });
+          }
+          updateAmbience(dt, mode, gatesCleared) {
+            if (this.muted || mode !== 'normal') return;
+            this.ambienceTimer -= dt;
+            if (this.ambienceTimer > 0) return;
+
+            if (gatesCleared < 100) {
+              // 朝・夕方：小鳥のさえずり
+              this.ambienceTimer = 1.6 + Math.random() * 2.2;
+              const base = 2400 + Math.random() * 1100;
+              this.playTone(base, 'sine', 0.08, 0.025, base * 1.25);
+              setTimeout(() => this.playTone(base * 1.15, 'sine', 0.09, 0.022, base * 0.92), 110);
+            } else {
+              // 夜：虫の声
+              this.ambienceTimer = 0.85 + Math.random() * 1.1;
+              this.playTone(4100 + Math.random() * 450, 'sine', 0.05, 0.018);
+              setTimeout(() => this.playTone(4200 + Math.random() * 450, 'sine', 0.05, 0.018), 90);
+            }
+          }
+        }
+        const sound = new SoundEngine();
+
+        // ========================================================================
         // 2. ランキング (Firestore: 上位100件取得 / localStorage併用)
         // ========================================================================
         const FIREBASE_CONFIG = {
