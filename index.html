@@ -534,9 +534,111 @@
 
       async initFirebaseIfConfigured() {
         if (!FIREBASE_CONFIG || !FIREBASE_CONFIG.apiKey) {
-          this.updateStatusLabel('💾 ローカル保存モード（Firebase設定で世界共有可能）');
+          this.updateStatusLabel('💾 ローカル保存モード');
           return;
         }
+
+        const startInit = async () => {
+          const api = window.__FIREBASE_API__;
+          if (!api) return;
+
+          try {
+            const app = api.initializeApp(FIREBASE_CONFIG);
+            this.auth = api.getAuth(app);
+            this.db = api.getFirestore(app);
+
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+              const cred = await api.signInWithCustomToken(this.auth, __initial_auth_token);
+              this.user = cred.user;
+            } else {
+              const cred = await api.signInAnonymously(this.auth);
+              this.user = cred.user;
+            }
+
+            if (!this.user) return;
+            this.onlineEnabled = true;
+            this.updateStatusLabel('🌐 世界共有オンラインランキング接続中 (TOP100)');
+            this.subscribeMode('normal');
+            this.subscribeMode('hard');
+          } catch (err) {
+            console.warn('Firebase init failed:', err);
+            this.onlineEnabled = false;
+            const code = err && err.code ? err.code : '';
+            if (code.includes('admin-restricted-operation') || code.includes('operation-not-allowed')) {
+              this.updateStatusLabel('⚠️ Firebaseの「Authentication → 匿名ログイン」を有効にしてください');
+            } else {
+              this.updateStatusLabel(`⚠️ 接続エラー(${code || 'offline'}) - ローカル保存中`);
+            }
+          }
+        };
+
+        if (window.__FIREBASE_API__) {
+          await startInit();
+        } else {
+          window.addEventListener('firebase-sdk-ready', startInit, { once: true });
+        }
+      }
+
+      subscribeMode(mode) {
+        if (!this.onlineEnabled || !this.db || !this.user) return;
+        const api = window.__FIREBASE_API__;
+        const colRef = api.collection(this.db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', `ranking_${mode}`);
+
+        api.onSnapshot(
+          colRef,
+          (snapshot) => {
+            const entries = [];
+            snapshot.forEach((docSnap) => {
+              const d = docSnap.data();
+              if (d && typeof d.score === 'number' && typeof d.gates === 'number') {
+                entries.push({
+                  name: String(d.name || 'Steve').slice(0, 16),
+                  gates: d.gates,
+                  score: d.score,
+                  isUser: Boolean(d.uid && this.user && d.uid === this.user.uid),
+                  timestamp: d.timestamp || 0
+                });
+              }
+            });
+
+            entries.sort((a, b) => b.score - a.score || b.gates - a.gates);
+            this.data[mode] = entries.slice(0, 100);
+            this.save(mode, this.data[mode]);
+            updateHUD();
+            if (this.onUpdateCallback) {
+              this.onUpdateCallback(mode);
+            }
+          },
+          (err) => {
+            console.warn(`Firestore snapshot error (${mode}):`, err);
+            if (err && err.code === 'permission-denied') {
+              this.updateStatusLabel('⚠️ Firestoreのセキュリティルールで読み書きが拒否されています');
+            }
+          }
+        );
+      }
+
+      // 仮のダミーデータ（Dream等）を廃止し、実プレイ記録のみ保持する
+      loadOrSeed(mode) {
+        const key = mode === 'normal' ? this.STORAGE_KEY_NORMAL : this.STORAGE_KEY_HARD;
+        try {
+          const saved = localStorage.getItem(key);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) {
+              // 以前のバージョンのダミーデータが残っていた場合は除外
+              const filtered = parsed.filter(item => item && item.isUser === true);
+              if (filtered.length !== parsed.length) {
+                this.save(mode, filtered);
+              }
+              return filtered;
+            }
+          }
+        } catch (e) {
+          console.warn('Storage read error:', e);
+        }
+        return [];
+      }
 
         const startInit = async () => {
           const api = window.__FIREBASE_API__;
@@ -1740,7 +1842,7 @@
             <div class="col-span-3 text-right text-emerald-400 font-bold font-mono">${item.score.toLocaleString()}</div>
           </div>
         `;
-      }).join('');
+      }).join('') || `<div class="p-6 text-center text-xs sm:text-sm text-zinc-400">まだ記録がありません。最初の1位を目指そう！</div>`;
     }
 
     /**
