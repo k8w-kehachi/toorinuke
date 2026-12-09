@@ -421,16 +421,73 @@
      * ============================================================================
      * くねくね通り抜け選手権！ - コアシステム & Minecraft風物理・3Dエンジン
      * ============================================================================
-     * 仕様:
-     * - プレイヤー幅: 0.6 ブロック (半径 0.3)
-     * - 石柵(Cobblestone Wall)幅: 0.5 ブロック (半径 0.25)
-     * - 木柵(Wooden Fence)幅: 0.25 ブロック (半径 0.125)
-     * - 隣接する石柵と木柵の中心距離 1.0 - 0.25 - 0.125 = 0.625 ブロック
-     *   → プレイヤー幅0.6との隙間余裕はわずか 0.025 ブロック (片側 0.0125)!
-     * - 1tick = 1/20s (0.05s) 基準
-     * - 落下速度公式: v(t) = (0.98^floor(t) - 1) * 3.92
-     * - 目線高さ: 足元 + 1.62 ブロック
      */
+
+    // ============================================================================
+    // 1. Web Audio API 効果音エンジン（外部音声URL不要）
+    // ============================================================================
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+
+      playTone(freq, type = 'sine', duration = 0.12, gainVal = 0.12, endFreq = null) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        try {
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (endFreq) {
+            osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+          }
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        } catch (e) {
+          // 音声再生エラー無視
+        }
+      }
+
+      playPass(streak = 0) {
+        const pitchBoost = Math.min(streak * 18, 360);
+        this.playTone(523.25 + pitchBoost, 'triangle', 0.11, 0.14, 783.99 + pitchBoost);
+      }
+
+      playBump() {
+        this.playTone(150, 'sawtooth', 0.14, 0.15, 75);
+      }
+
+      playJump() {
+        this.playTone(260, 'sine', 0.1, 0.08, 420);
+      }
+
+      playGameOver() {
+        this.playTone(300, 'sawtooth', 0.38, 0.16, 95);
+      }
+    }
+
+    const sound = new SoundEngine();
 
     // ============================================================================
     // 2. オンライン＆ローカル TOP100 ランキングシステム (Firebase Firestore対応)
