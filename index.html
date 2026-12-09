@@ -335,7 +335,7 @@
             <div id="ranking-list" class="flex-1 overflow-y-auto divide-y divide-zinc-800 bg-zinc-950/70 rounded-b-lg border border-zinc-800"></div>
             <div class="mt-3 text-[11px] text-zinc-400 flex justify-between items-center">
                 <span id="ranking-status-text">💾 ローカル保存モード</span>
-                <span>同一アカウントは自己TOP3まで保持</span>
+                <span>上位100位まで記録されます</span>
             </div>
         </div>
     </div>
@@ -433,127 +433,7 @@
 
     <script>
         // ========================================================================
-        // 1. 効果音 & 環境音 (Web Audio API: キラーン音・祝福ファンファーレ・小鳥/虫の声)
-        // ========================================================================
-        class SoundEngine {
-          constructor() {
-            this.ctx = null;
-            this.muted = false;
-            this.ambientTimer = 0;
-          }
-
-          init() {
-            if (!this.ctx) {
-              const AC = window.AudioContext || window.webkitAudioContext;
-              if (AC) this.ctx = new AC();
-            }
-            if (this.ctx && this.ctx.state === 'suspended') {
-              this.ctx.resume().catch(() => {});
-            }
-          }
-
-          playTone(freq, type = 'sine', duration = 0.12, gainVal = 0.12, endFreq = null, delay = 0) {
-            if (this.muted) return;
-            this.init();
-            if (!this.ctx) return;
-            try {
-              const now = this.ctx.currentTime + delay;
-              const osc = this.ctx.createOscillator();
-              const gain = this.ctx.createGain();
-              osc.type = type;
-              osc.frequency.setValueAtTime(freq, now);
-              if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
-              gain.gain.setValueAtTime(0.0001, now);
-              gain.gain.linearRampToValueAtTime(gainVal, now + 0.012);
-              gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-              osc.connect(gain);
-              gain.connect(this.ctx.destination);
-              osc.start(now);
-              osc.stop(now + duration + 0.01);
-            } catch (e) {}
-          }
-
-          // 通常通過音
-          playPass(streak = 0) {
-            const boost = Math.min(streak * 18, 360);
-            this.playTone(523.25 + boost, 'triangle', 0.11, 0.13, 783.99 + boost);
-          }
-
-          // ボーナス獲得時の「キラーン✨」音
-          playBonusSparkle() {
-            this.playTone(1318.5, 'sine', 0.16, 0.11, 1760, 0);
-            this.playTone(1975.5, 'sine', 0.24, 0.12, 2637, 0.06);
-            this.playTone(3135.9, 'triangle', 0.28, 0.07, 3520, 0.11);
-          }
-
-          // マイルストーン(50/100/125/150/200本)＆実績解放のうれしめファンファーレ
-          playMilestone() {
-            const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
-            notes.forEach((n, idx) => {
-              this.playTone(n, 'triangle', 0.22, 0.14, n * 1.02, idx * 0.07);
-            });
-          }
-
-          // TOP10ランクインの壮大ファンファーレ
-          playCelebration(rank) {
-            const base = rank === 1 ? 587.33 : 523.25;
-            const chord = [1, 1.25, 1.5, 2, 2.5];
-            chord.forEach((ratio, idx) => {
-              this.playTone(base * ratio, 'triangle', 0.35, 0.15, null, idx * 0.09);
-              this.playTone(base * ratio * 0.5, 'sine', 0.45, 0.1, null, idx * 0.09);
-            });
-          }
-
-          // 朝・夕方の小鳥のさえずり（ピピッ・チュンチュン）
-          playBirdChirp() {
-            if (this.muted) return;
-            const base = 2100 + Math.random() * 900;
-            this.playTone(base, 'sine', 0.06, 0.035, base * 1.28, 0);
-            this.playTone(base * 1.15, 'sine', 0.07, 0.04, base * 0.92, 0.08);
-            if (Math.random() < 0.5) {
-              this.playTone(base * 1.3, 'sine', 0.06, 0.03, base * 1.5, 0.18);
-            }
-          }
-
-          // 夜の虫の声（リーン・リーーーン）
-          playInsectChirp() {
-            if (this.muted) return;
-            const freq = 3800 + Math.random() * 600;
-            for (let i = 0; i < 4; i++) {
-              this.playTone(freq, 'sine', 0.045, 0.025, freq * 0.98, i * 0.065);
-            }
-          }
-
-          // 時間帯に応じた環境音更新
-          updateAmbience(dt, mode, gatesCleared) {
-            if (this.muted) return;
-            this.ambientTimer -= dt;
-            if (this.ambientTimer <= 0) {
-              if (mode === 'normal') {
-                if (gatesCleared < 100) {
-                  // 朝〜夕方：小鳥の声
-                  this.playBirdChirp();
-                  this.ambientTimer = 2.6 + Math.random() * 3.4;
-                } else {
-                  // 夜：虫の声
-                  this.playInsectChirp();
-                  this.ambientTimer = 2.2 + Math.random() * 3.0;
-                }
-              } else {
-                // HARDモード：不気味な虫の声
-                this.playInsectChirp();
-                this.ambientTimer = 3.5 + Math.random() * 4.0;
-              }
-            }
-          }
-
-          playBump() { this.playTone(150, 'sawtooth', 0.14, 0.15, 75); }
-          playGameOver() { this.playTone(300, 'sawtooth', 0.38, 0.16, 95); }
-        }
-        const sound = new SoundEngine();
-
-        // ========================================================================
-        // 2. ランキング (Firebase匿名認証 + Firestore: 同一アカウント自己TOP3制限)
+        // 2. ランキング (Firestore: 上位100件取得 / localStorage併用)
         // ========================================================================
         const FIREBASE_CONFIG = {
           apiKey: "AIzaSyCmmrF9HJgmWcoNmxhYdwxqfi758XxGibo",
@@ -633,35 +513,18 @@
             return api.collection(this.db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', `ranking_${mode}`);
           }
 
-          // 同一UIDの記録を上位3件（自己TOP3）だけに絞り込む
-          pruneUserTop3(entries) {
-            const userCounts = new Map();
-            const result = [];
-            const sorted = [...entries].sort(byScore);
-            for (const item of sorted) {
-              const ownerId = item.uid || item.clientId;
-              if (ownerId) {
-                const cnt = userCounts.get(ownerId) || 0;
-                if (cnt >= 3) continue;
-                userCounts.set(ownerId, cnt + 1);
-              }
-              result.push(item);
-            }
-            return result.slice(0, 100);
-          }
-
           subscribeMode(mode) {
             if (!this.onlineEnabled || !this.db) return;
             const api = window.__FIREBASE_API__;
-            const q = api.query(this.rankingCol(mode), api.orderBy('score', 'desc'), api.limit(120));
+            const q = api.query(this.rankingCol(mode), api.orderBy('score', 'desc'), api.limit(100));
 
             api.onSnapshot(q, (snapshot) => {
-              const rawEntries = [];
+              const entries = [];
               snapshot.forEach((docSnap) => {
                 const d = docSnap.data();
                 if (d && typeof d.score === 'number' && typeof d.gates === 'number') {
                   const ownerId = d.uid || d.clientId || '';
-                  rawEntries.push({
+                  entries.push({
                     docId: docSnap.id,
                     name: String(d.name || 'Steve').slice(0, 16),
                     gates: d.gates,
@@ -673,7 +536,8 @@
                 }
               });
 
-              this.data[mode] = this.pruneUserTop3(rawEntries);
+              entries.sort(byScore);
+              this.data[mode] = entries.slice(0, 100);
               this.save(mode, this.data[mode]);
               updateHUD();
               if (this.onUpdateCallback) this.onUpdateCallback(mode);
@@ -693,7 +557,7 @@
               const saved = localStorage.getItem(this.KEYS[mode]);
               if (saved) {
                 const parsed = JSON.parse(saved);
-                if (Array.isArray(parsed)) return this.pruneUserTop3(parsed);
+                if (Array.isArray(parsed)) return parsed.sort(byScore).slice(0, 100);
               }
             } catch (e) { console.warn('Storage read error:', e); }
             return [];
@@ -720,15 +584,13 @@
               timestamp: now
             };
 
-            // ローカルリスト更新（自己TOP3制限を適用）
-            const combined = [...this.data[mode], entry];
-            this.data[mode] = this.pruneUserTop3(combined);
+            const list = this.data[mode];
+            list.push(entry);
+            list.sort(byScore);
+            this.data[mode] = list.slice(0, 100);
             this.save(mode, this.data[mode]);
 
-            // 今回のスコアが自己TOP3に残った場合のみFirestoreへ書き込み、4位以下になった過去記録は削除
-            const keptInTop3 = this.data[mode].some(item => item.docId === docId);
-
-            if (this.onlineEnabled && this.db && keptInTop3) {
+            if (this.onlineEnabled && this.db) {
               const api = window.__FIREBASE_API__;
               try {
                 const docRef = api.doc(this.db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', `ranking_${mode}`, docId);
@@ -740,19 +602,8 @@
                   clientId: this.uid,
                   timestamp: now
                 });
-
-                // 同一UIDの4位以下の古い記録をFirestoreから削除
-                const userDocsQ = api.query(this.rankingCol(mode), api.where('uid', '==', this.uid));
-                const userSnap = await api.getDocs(userDocsQ);
-                const userRecords = [];
-                userSnap.forEach(ds => userRecords.push({ id: ds.id, ...ds.data() }));
-                userRecords.sort(byScore);
-                const toDelete = userRecords.slice(3);
-                for (const oldRec of toDelete) {
-                  await api.deleteDoc(api.doc(this.db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', `ranking_${mode}`, oldRec.id));
-                }
               } catch (err) {
-                console.warn('Firestore score submit/cleanup failed:', err);
+                console.warn('Firestore score submit failed:', err);
               }
             }
 
@@ -1556,7 +1407,7 @@
           } else if (rank) {
             $('result-rank-msg').textContent = `👑 ${state.mode.toUpperCase()} ランキング 第 ${rank} 位にランクイン！`;
           } else {
-            $('result-rank-msg').textContent = '記録を保存しました！（自己TOP3更新でランキング反映）';
+            $('result-rank-msg').textContent = '記録を保存しました！（次の挑戦でTOP100を目指そう）';
           }
 
           $('btn-start').textContent = '↻ もう一度挑戦 (Spaceキー)';
