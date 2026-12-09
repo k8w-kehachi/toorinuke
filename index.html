@@ -9,12 +9,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <!-- Firebase SDK (v11 モジュール版) -->
+    <!-- Firebase SDK (v11 モジュール版 / Firestore + 匿名Authentication) -->
     <script type="module">
             import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-            import { getFirestore, collection, doc, setDoc, onSnapshot, query, orderBy, limit }
+            import { getFirestore, collection, doc, setDoc, onSnapshot, query, orderBy, limit, where, getDocs, deleteDoc }
               from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-            window.__FIREBASE_API__ = { initializeApp, getFirestore, collection, doc, setDoc, onSnapshot, query, orderBy, limit };
+            import { getAuth, signInAnonymously, onAuthStateChanged }
+              from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+            window.__FIREBASE_API__ = { initializeApp, getFirestore, collection, doc, setDoc, onSnapshot, query, orderBy, limit, where, getDocs, deleteDoc, getAuth, signInAnonymously, onAuthStateChanged };
             window.dispatchEvent(new Event('firebase-sdk-ready'));
     </script>
     <style>
@@ -62,54 +64,111 @@
             }
 
         @keyframes pulseGlow {
-            0%, 100% {
-                text-shadow: 0 0 8px #fde047, 0 0 16px #f59e0b;
-                transform: scale(1);
-            }
-
-            50% {
-                text-shadow: 0 0 14px #fef08a, 0 0 26px #ea580c;
-                transform: scale(1.05);
-            }
+            0%, 100% { text-shadow: 0 0 8px #fde047, 0 0 16px #f59e0b; transform: scale(1); }
+            50% { text-shadow: 0 0 14px #fef08a, 0 0 26px #ea580c; transform: scale(1.05); }
         }
-
-        .bonus-glow {
-            animation: pulseGlow .9s infinite ease-in-out;
-        }
+        .bonus-glow { animation: pulseGlow .9s infinite ease-in-out; }
 
         @keyframes hitFlash {
-            0% {
-                background-color: rgba(239,68,68,0.35);
-            }
+            0% { background-color: rgba(239,68,68,0.35); }
+            100% { background-color: rgba(239,68,68,0); }
+        }
+        .flash-hit { animation: hitFlash .25s ease-out; }
 
-            100% {
-                background-color: rgba(239,68,68,0);
-            }
+        /* ボーナス：金色エフェクト */
+        #fx-gold {
+            opacity: 0;
+            background: radial-gradient(ellipse at center, rgba(250,204,21,0) 40%, rgba(250,204,21,0.5) 100%);
+        }
+        #fx-gold.play { animation: goldFlash .6s ease-out; }
+        @keyframes goldFlash {
+            0% { opacity: 0; }
+            20% { opacity: 1; }
+            100% { opacity: 0; }
         }
 
-        .flash-hit {
-            animation: hitFlash .25s ease-out;
+        /* スピードアップ中：水色エフェクト */
+        #fx-speed {
+            opacity: 0;
+            background: radial-gradient(ellipse at center, rgba(56,189,248,0) 38%, rgba(56,189,248,0.55) 100%);
+            transition: opacity .2s;
+        }
+        #fx-speed.active { opacity: 1; animation: speedPulse .45s infinite alternate ease-in-out; }
+        @keyframes speedPulse {
+            from { opacity: .6; }
+            to { opacity: 1; }
         }
 
-        ::-webkit-scrollbar {
-            width: 6px;
+        /* 本数マイルストーン文字 */
+        .milestone-pop {
+            font-size: clamp(2rem, 9vw, 4.2rem);
+            font-weight: 800;
+            color: #fde047;
+            text-shadow: 0 0 14px #f59e0b, 0 4px 0 #78350f;
+            opacity: 0;
+            animation: milestoneAnim 1.9s ease-in-out forwards;
+        }
+        .milestone-sub {
+            font-size: clamp(1rem, 4vw, 1.6rem);
+            color: #fff;
+            text-shadow: 0 0 10px #38bdf8, 0 2px 0 #0c4a6e;
+            margin-top: 4px;
+        }
+        @keyframes milestoneAnim {
+            0% { opacity: 0; transform: translateY(70px); }
+            25% { opacity: 1; transform: translateY(0); }
+            70% { opacity: 1; transform: translateY(0); }
+            100% { opacity: 0; transform: translateY(-80px); }
         }
 
-        ::-webkit-scrollbar-track {
-            background: rgba(0,0,0,0.3);
-            border-radius: 4px;
+        /* リザルト祝福 */
+        .confetti {
+            position: absolute;
+            top: -24px;
+            opacity: .95;
+            animation: confettiFall linear forwards;
         }
+        @keyframes confettiFall {
+            0% { transform: translate3d(0, -24px, 0) rotate(0deg); }
+            100% { transform: translate3d(var(--dx, 0px), 110vh, 0) rotate(900deg); }
+        }
+        .celebrate-banner {
+            background-size: 220% 100%;
+            animation: popIn .7s cubic-bezier(.2,1.6,.4,1) both, shine 2s linear infinite;
+        }
+        @keyframes popIn {
+            0% { transform: scale(.2) rotate(-8deg); opacity: 0; }
+            100% { transform: scale(1) rotate(0); opacity: 1; }
+        }
+        @keyframes shine {
+            from { background-position: 220% 0; }
+            to { background-position: -220% 0; }
+        }
+        .celebrate-gold { background-image: linear-gradient(110deg,#b45309,#fde047,#fff7ae,#fde047,#b45309); color: #3b2400; box-shadow: 0 0 28px 6px rgba(250,204,21,.65); }
+        .celebrate-silver { background-image: linear-gradient(110deg,#6b7280,#e5e7eb,#ffffff,#e5e7eb,#6b7280); color: #1f2937; box-shadow: 0 0 24px 5px rgba(229,231,235,.55); }
+        .celebrate-bronze { background-image: linear-gradient(110deg,#7c2d12,#fb923c,#fed7aa,#fb923c,#7c2d12); color: #2b1000; box-shadow: 0 0 24px 5px rgba(234,88,12,.55); }
+        .celebrate-top10 { background-image: linear-gradient(110deg,#065f46,#34d399,#d1fae5,#34d399,#065f46); color: #022c22; box-shadow: 0 0 22px 4px rgba(52,211,153,.5); }
+        #gameover-box.box-gold { border-color: #facc15; box-shadow: 0 0 34px rgba(250,204,21,.6); }
+        #gameover-box.box-silver { border-color: #e5e7eb; box-shadow: 0 0 30px rgba(229,231,235,.5); }
+        #gameover-box.box-bronze { border-color: #fb923c; box-shadow: 0 0 30px rgba(234,88,12,.5); }
+        #gameover-box.box-top10 { border-color: #34d399; box-shadow: 0 0 26px rgba(52,211,153,.45); }
+        #gameover-box.box-gold #result-score, #gameover-box.box-gold #result-rank-msg { color: #fde047; }
+        #gameover-box.box-silver #result-score, #gameover-box.box-silver #result-rank-msg { color: #f3f4f6; }
+        #gameover-box.box-bronze #result-score, #gameover-box.box-bronze #result-rank-msg { color: #fdba74; }
 
-        ::-webkit-scrollbar-thumb {
-            background: #52525b;
-            border-radius: 4px;
-        }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(0,0,0,0.3); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #52525b; border-radius: 4px; }
     </style>
 </head>
 <body class="text-white">
 
     <div id="canvas-container" class="fixed inset-0 w-full h-full z-0"></div>
     <div id="hit-overlay" class="fixed inset-0 pointer-events-none z-10"></div>
+    <div id="fx-gold" class="fixed inset-0 pointer-events-none z-10"></div>
+    <div id="fx-speed" class="fixed inset-0 pointer-events-none z-10"></div>
+    <div id="milestone-layer" class="fixed inset-x-0 top-[26%] z-20 pointer-events-none flex flex-col items-center"></div>
+    <div id="celebration-layer" class="fixed inset-0 z-[60] pointer-events-none overflow-hidden"></div>
 
     <!-- タッチ操作 -->
     <div id="touch-controls" class="fixed inset-0 z-10 hidden flex">
@@ -149,9 +208,7 @@
                 </div>
             </div>
             <div id="hud-rank-target-bar" class="mt-1.5 flex justify-center">
-                <div class="bg-black/70 border border-zinc-700/80 px-4 py-1 rounded-full text-xs sm:text-sm text-amber-200 shadow">
-                    （1位まであと <span id="hud-points-to-first" class="font-bold text-amber-400">---</span> ポイント）
-                </div>
+                <div id="hud-target-text" class="bg-black/70 border border-zinc-700/80 px-4 py-1 rounded-full text-xs sm:text-sm text-amber-200 shadow">---</div>
             </div>
             <div class="mt-1.5 w-full h-2 bg-zinc-900/90 rounded-full overflow-hidden border border-zinc-700">
                 <div id="hud-timer-bar" class="h-full bg-emerald-400 transition-all duration-75" style="width:100%;"></div>
@@ -167,6 +224,7 @@
             <p class="text-xs sm:text-sm text-zinc-300 mb-4">石柵(0.5)と木柵(0.25)の僅かな隙間を左右移動で通り抜けろ！</p>
 
             <div id="gameover-box" class="hidden mb-4 p-3.5 rounded-xl bg-red-950/75 border-2 border-red-500/70">
+                <div id="result-celebrate" class="hidden"></div>
                 <div class="text-xl sm:text-2xl font-extrabold text-red-400 mb-1">TIME OVER! ゲームオーバー</div>
                 <div class="grid grid-cols-2 gap-2 my-2 text-sm sm:text-base">
                     <div class="bg-black/50 rounded-lg p-2">
@@ -212,9 +270,14 @@
             <button id="btn-start" class="mc-btn w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-zinc-950 font-extrabold text-lg sm:text-xl tracking-wider shadow-lg">
                 ▶ スタート (Spaceキー)
             </button>
-            <button id="btn-open-ranking" class="mc-btn w-full mt-2.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-extrabold text-sm sm:text-base tracking-wide shadow">
-                🏆 オンラインランキング TOP100 を見る
-            </button>
+            <div class="flex gap-2.5 mt-2.5">
+                <button id="btn-open-ranking" class="mc-btn flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-extrabold text-sm sm:text-base tracking-wide shadow">
+                    👑 オンラインランキング TOP100
+                </button>
+                <button id="btn-open-ach" title="実績" class="mc-btn px-4 py-2.5 rounded-xl bg-yellow-500 hover:bg-yellow-400 text-zinc-950 font-extrabold text-sm sm:text-base shadow">
+                    🏆 <span id="ach-count" class="text-xs">0/10</span>
+                </button>
+            </div>
             <button id="btn-open-rules" class="mc-btn w-full mt-2 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs sm:text-sm tracking-wide shadow">
                 📖 ルール・鬼畜ギミック説明
             </button>
@@ -231,7 +294,7 @@
     <div id="ranking-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm">
         <div class="mc-panel w-full max-w-xl rounded-2xl p-4 sm:p-6 flex flex-col max-h-[88vh]">
             <div class="flex items-center justify-between mb-3">
-                <h2 class="text-lg sm:text-2xl font-extrabold text-amber-400 flex items-center gap-2">🏆 オンラインランキング TOP100</h2>
+                <h2 class="text-lg sm:text-2xl font-extrabold text-amber-400 flex items-center gap-2">👑 オンラインランキング TOP100</h2>
                 <button id="btn-close-ranking" class="mc-btn bg-zinc-700 hover:bg-zinc-600 px-3 py-1 rounded-lg text-sm font-bold">✕ 閉じる</button>
             </div>
             <div class="grid grid-cols-2 gap-2 mb-3">
@@ -247,8 +310,19 @@
             <div id="ranking-list" class="flex-1 overflow-y-auto divide-y divide-zinc-800 bg-zinc-950/70 rounded-b-lg border border-zinc-800"></div>
             <div class="mt-3 text-[11px] text-zinc-400 flex justify-between items-center">
                 <span id="ranking-status-text">💾 ローカル保存モード</span>
-                <span>上位100位まで記録されます</span>
+                <span>上位100位まで・自己記録はTOP3のみ保持</span>
             </div>
+        </div>
+    </div>
+
+    <!-- 実績 -->
+    <div id="ach-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm">
+        <div class="mc-panel w-full max-w-md rounded-2xl p-5 flex flex-col max-h-[88vh]">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-lg sm:text-xl font-extrabold text-yellow-300">🏆 実績</h2>
+                <button id="btn-close-ach" class="mc-btn bg-zinc-700 hover:bg-zinc-600 px-3 py-1 rounded-lg text-sm font-bold">✕ 閉じる</button>
+            </div>
+            <div id="ach-list" class="overflow-y-auto space-y-3 text-xs sm:text-sm pr-1"></div>
         </div>
     </div>
 
@@ -265,29 +339,47 @@
                     <p>プレイヤー幅 <b>0.6</b> に対し、石柵(0.5)と木柵(0.25)が隣接する隙間は <b>0.625</b>。わずか <b>0.025ブロック</b> の余裕を左右移動で見極めて通り抜けます。</p>
                 </div>
                 <div class="p-3 rounded-xl bg-zinc-900/90 border border-zinc-700">
-                    <div class="font-bold text-amber-400 mb-1">⏱️ 制限時間と連続ボーナス（NORMAL）</div>
+                    <div class="font-bold text-amber-400 mb-1">⏱️ 制限時間と連続ボーナス</div>
                     <ul class="list-disc list-inside space-y-1">
-                        <li>初期制限時間は <b>2.0秒</b>。10本くぐるごとに <b>-0.1秒</b>（最短 <b>0.5秒</b>）。</li>
-                        <li>基本点：<b>(制限時間 - 通り抜けた秒数) × 100pt</b>（＝残り秒数 × 100pt）。</li>
-                        <li><b>前面に一度も当たらず</b>通過すると「ボーナス中！」が発動（側面接触はセーフ！）。</li>
-                        <li><b>連続ボーナス中身</b>：ボーナス中は <b>基本点が2倍</b> になり、さらに <b>連続ノーヒット回数 × 15pt</b> が毎回加算されます！</li>
+                        <li>初期制限時間は <b>2.0秒</b>（NORMAL / HARD共通）。10本くぐるごとに <b>-0.1秒</b>（最短 <b>0.5秒</b>）。</li>
+                        <li>基本点：<b>残り秒数 × 100pt</b>。</li>
+                        <li><b>前面に一度も当たらず</b>通過すると「ボーナス中！」が発動（側面接触はセーフ！）。金色のエフェクトが光ります。</li>
+                        <li>NORMALのボーナス中は <b>基本点が2倍</b> ＋ <b>連続ノーヒット回数 × 15pt</b> が加算されます。</li>
+                    </ul>
+                </div>
+                <div class="p-3 rounded-xl bg-zinc-900/90 border border-zinc-700">
+                    <div class="font-bold text-sky-300 mb-1">🌅 NORMALの時間帯と松明</div>
+                    <ul class="list-disc list-inside space-y-1">
+                        <li><b>1〜50本目：朝 ／ 51〜100本目：夕方 ／ 101本目〜：夜</b>。空はグラデーションでゆっくり変化します。</li>
+                        <li>夜は真ん中の柵の上に <b>松明</b> が灯り、ぼんやり周囲を照らします。<b>125本目〜</b>は松明が <b>2本間隔</b> になります。</li>
+                        <li>朝〜夕方は小鳥、夜は虫の声が聞こえます。</li>
                     </ul>
                 </div>
                 <div class="p-3 rounded-xl bg-red-950/70 border border-red-800">
                     <div class="font-bold text-red-400 mb-1">💀 HARDモード（5マス鬼畜）</div>
                     <ul class="list-disc list-inside space-y-1">
                         <li>幅5マスの中に <b>木柵1つ・石柵4つ</b> が配置（同じ位置の連続出現を回避）。</li>
-                        <li>初期制限時間は <b>2.5秒</b>、10本ごとに -0.1秒（最短 <b>1.0秒</b>）。</li>
-                        <li>行間は通常 <b>3マス</b>、100くぐり以降は <b>2〜3マス</b> でランダム変化。</li>
+                        <li>初期制限時間は <b>2.0秒</b>、10本ごとに -0.1秒（最短 <b>0.5秒</b>）。</li>
+                        <li>行間は通常 <b>3マス</b>、100本目以降は <b>2〜3マス</b> でランダム変化。</li>
                         <li>ボーナス（2倍）はあるものの、運要素を抑えるため<b>連続回数加算ボーナスはなし</b>。</li>
-                        <li>100くぐり以降の横移動スピードアップパネル出現率が <b>20%</b> に上昇！</li>
+                        <li>100本目以降の横移動スピードアップパネル出現率が <b>20%</b> に上昇！</li>
                     </ul>
                 </div>
                 <div class="p-3 rounded-xl bg-purple-950/70 border border-purple-700">
-                    <div class="font-bold text-purple-300 mb-1">⚡ 100くぐり以降の鬼畜ギミック</div>
+                    <div class="font-bold text-purple-300 mb-1">⚡ NORMALの鬼畜ギミック</div>
                     <ul class="list-disc list-inside space-y-1">
-                        <li><b>行間ランダム化</b>：NORMALは <b>1〜2マス</b>、HARDは <b>2〜3マス</b> でランダム変化し、リズムを崩壊させます。</li>
-                        <li><b>横移動スピードアップパネル</b>：NORMALは <b>5%</b>、HARDは <b>20%</b> の確率で列をまたいで出現。踏むと1.2秒間<b>横移動速度が1.85倍</b>になり、繊細な微調整が狂わされます！</li>
+                        <li><b>50本目〜</b>：「石柵・石柵・木柵」「木柵・石柵・石柵」のように、<b>片側にしか通れない</b>配置がランダムに登場（同じ隙間の連続は極力回避）。</li>
+                        <li><b>100本目以降</b>：行間が <b>1〜2マス</b> でランダム変化。</li>
+                        <li><b>横移動スピードアップパネル</b>：100本目〜 <b>5%</b> → 125本目〜 <b>10%</b> → 150本目〜 <b>20%</b> の確率で出現。踏むと1.2秒間<b>横移動速度が1.85倍</b>になり、水色のエフェクトが出ます。繊細な微調整が狂わされます！</li>
+                    </ul>
+                </div>
+                <div class="p-3 rounded-xl bg-zinc-900/90 border border-zinc-700">
+                    <div class="font-bold text-yellow-300 mb-1">🏆 実績・ランキング</div>
+                    <ul class="list-disc list-inside space-y-1">
+                        <li><b>50 / 100 / 125 / 150 / 200本</b> 通過時に演出が出て、初達成で実績解放（各モード別）。</li>
+                        <li>HUDの目標は <b>自己ベスト → 100位 → 50位 → 20位 → 10位 → 1位</b> の順に更新されます。</li>
+                        <li>TOP10入りで祝福演出！ 1位は金・2位は銀・3位は銅。</li>
+                        <li>同じ匿名アカウントの記録は <b>自己TOP3のみ</b> 保持されます。</li>
                     </ul>
                 </div>
             </div>
@@ -304,8 +396,8 @@
             <div class="space-y-4 text-sm">
                 <div class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-700">
                     <div>
-                        <div class="font-bold text-white">「1位まであと何ポイント」表示</div>
-                        <div class="text-xs text-zinc-400">プレイ画面上部の目標スコア表示</div>
+                        <div class="font-bold text-white">目標スコア表示</div>
+                        <div class="text-xs text-zinc-400">自己ベスト→100位→50位→20位→10位→1位</div>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer">
                         <input type="checkbox" id="toggle-first-target" class="sr-only peer" checked>
@@ -343,12 +435,12 @@
                 }
                 if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
               }
-              playTone(freq, type = 'sine', duration = 0.12, gainVal = 0.12, endFreq = null) {
+              playTone(freq, type = 'sine', duration = 0.12, gainVal = 0.12, endFreq = null, delay = 0) {
                 if (this.muted) return;
                 this.init();
                 if (!this.ctx) return;
                 try {
-                  const now = this.ctx.currentTime;
+                  const now = this.ctx.currentTime + delay;
                   const osc = this.ctx.createOscillator();
                   const gain = this.ctx.createGain();
                   osc.type = type;
@@ -368,30 +460,72 @@
               }
               playBump() { this.playTone(150, 'sawtooth', 0.14, 0.15, 75); }
               playGameOver() { this.playTone(300, 'sawtooth', 0.38, 0.16, 95); }
+              // ボーナス：キラーン
+              playBonus() {
+                [1568, 2093, 2637, 3136].forEach((f, i) => this.playTone(f, 'sine', 0.22, 0.06, null, i * 0.05));
+                this.playTone(4186, 'triangle', 0.4, 0.05, 3520, 0.18);
+              }
+              // 50/100/125/150/200本：うれしめの音
+              playMilestone() {
+                [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.playTone(f, 'triangle', 0.25, 0.12, null, i * 0.09));
+                this.playTone(1568, 'sine', 0.6, 0.08, null, 0.5);
+              }
+              // TOP10ファンファーレ
+              playFanfare(rank) {
+                const seq = rank === 1
+                  ? [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5, 1568]
+                  : rank <= 3 ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [523.25, 659.25, 783.99, 1046.5];
+                const step = 0.14;
+                seq.forEach((f, i) => {
+                  this.playTone(f, 'square', 0.28, 0.06, null, i * step);
+                  this.playTone(f / 2, 'sawtooth', 0.28, 0.05, null, i * step);
+                });
+                const end = seq.length * step;
+                [523.25, 659.25, 783.99, 1046.5].forEach(f => this.playTone(f, 'triangle', 1.3, 0.08, null, end));
+                for (let i = 0; i < 6; i++) this.playTone(2000 + Math.random() * 2500, 'sine', 0.25, 0.04, null, end + 0.1 + i * 0.12);
+              }
+              // 環境音：小鳥
+              playBird() {
+                const base = 2200 + Math.random() * 1800;
+                const n = 2 + Math.floor(Math.random() * 3);
+                for (let i = 0; i < n; i++) {
+                  this.playTone(base + i * 120, 'sine', 0.07, 0.03, base * (1.25 + Math.random() * 0.3), i * 0.1);
+                }
+              }
+              // 環境音：虫
+              playCricket() {
+                const f = 4200 + Math.random() * 500;
+                for (let i = 0; i < 5; i++) this.playTone(f, 'square', 0.035, 0.009, null, i * 0.07);
+              }
             }
             const sound = new SoundEngine();
 
             // ========================================================================
-            // 2. ランキング (Firestore: 上位100件のみ購読 / localStorage併用)
+            // 2. ランキング (Firestore 上位100件購読 / 匿名Authentication / 自己TOP3のみ保持)
             // ========================================================================
             const FIREBASE_CONFIG = {
               apiKey: "AIzaSyCmmrF9HJgmWcoNmxhYdwxqfi758XxGibo",
-          authDomain: "toorinuke-b8347.firebaseapp.com",
-          projectId: "toorinuke-b8347",
-          storageBucket: "toorinuke-b8347.firebasestorage.app",
-          messagingSenderId: "193810876662",
-          appId: "1:193810876662:web:c31b670ba7b6706a6884d7"
+              authDomain: "toorinuke-b8347.firebaseapp.com",
+              projectId: "toorinuke-b8347",
+              storageBucket: "toorinuke-b8347.firebasestorage.app",
+              messagingSenderId: "193810876662",
+              appId: "1:193810876662:web:c31b670ba7b6706a6884d7"
             };
             const FIREBASE_APP_ID = typeof __app_id !== 'undefined' ? __app_id : 'kugurinuke';
             const byScore = (a, b) => b.score - a.score || b.gates - a.gates;
+            const OWN_KEEP = 3;
 
             class RankingManager {
               constructor() {
                 this.KEYS = { normal: 'kunekune_rank_normal_v1', hard: 'kunekune_rank_hard_v1' };
+                this.PB_KEYS = { normal: 'kunekune_pb_normal_v1', hard: 'kunekune_pb_hard_v1' };
                 this.data = { normal: this.load('normal'), hard: this.load('hard') };
                 this.onlineEnabled = false;
                 this.db = null;
-                this.clientId = this.getOrCreateClientId();
+                this.legacyId = this.getOrCreateClientId();
+                this.clientId = this.legacyId;
+                this.uid = null;
+                this.subscribed = false;
                 this.onUpdateCallback = null;
                 this.initFirebase();
               }
@@ -422,8 +556,28 @@
                     this.db = api.getFirestore(app);
                     this.onlineEnabled = true;
                     this.updateStatusLabel('🌐 世界共有オンラインランキング接続中 (TOP100)');
-                    this.subscribeMode('normal');
-                    this.subscribeMode('hard');
+
+                    const subscribeOnce = () => {
+                      if (this.subscribed) return;
+                      this.subscribed = true;
+                      this.subscribeMode('normal');
+                      this.subscribeMode('hard');
+                    };
+                    const auth = api.getAuth(app);
+                    api.onAuthStateChanged(auth, (user) => {
+                      if (user) {
+                        this.uid = user.uid;
+                        this.clientId = user.uid;
+                        this.trimOwnRecords('normal');
+                        this.trimOwnRecords('hard');
+                      }
+                    });
+                    api.signInAnonymously(auth)
+                      .then(subscribeOnce)
+                      .catch((err) => {
+                        console.warn('Anonymous auth failed:', err);
+                        subscribeOnce();
+                      });
                   } catch (err) {
                     console.warn('Firebase init failed:', err);
                     this.onlineEnabled = false;
@@ -434,6 +588,10 @@
                 else window.addEventListener('firebase-sdk-ready', start, { once: true });
               }
 
+              isMine(cid) {
+                return Boolean(cid) && (cid === this.clientId || cid === this.legacyId);
+              }
+
               rankingCol(mode) {
                 const api = window.__FIREBASE_API__;
                 return api.collection(this.db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', `ranking_${mode}`);
@@ -442,7 +600,6 @@
               subscribeMode(mode) {
                 if (!this.onlineEnabled || !this.db) return;
                 const api = window.__FIREBASE_API__;
-                // 上位100件だけ取得（読み取り回数を大幅削減）
                 const q = api.query(this.rankingCol(mode), api.orderBy('score', 'desc'), api.limit(100));
 
                 api.onSnapshot(q, (snapshot) => {
@@ -454,7 +611,7 @@
                         name: String(d.name || 'Steve').slice(0, 16),
                         gates: d.gates,
                         score: d.score,
-                        isUser: Boolean(d.clientId && d.clientId === this.clientId),
+                        isUser: this.isMine(d.clientId),
                         timestamp: d.timestamp || 0
                       });
                     }
@@ -475,6 +632,25 @@
                 });
               }
 
+              /** 同じ匿名uidの記録は自己TOP3だけ残し、それ以下をFirestoreから削除 */
+              async trimOwnRecords(mode) {
+                if (!this.onlineEnabled || !this.db || !this.uid) return;
+                const api = window.__FIREBASE_API__;
+                try {
+                  const q = api.query(this.rankingCol(mode), api.where('clientId', '==', this.uid));
+                  const snap = await api.getDocs(q);
+                  const docs = [];
+                  snap.forEach((d) => {
+                    const v = d.data() || {};
+                    docs.push({ ref: d.ref, score: v.score || 0, gates: v.gates || 0 });
+                  });
+                  docs.sort(byScore);
+                  await Promise.all(docs.slice(OWN_KEEP).map((d) => api.deleteDoc(d.ref)));
+                } catch (err) {
+                  console.warn('Own record trim failed:', err);
+                }
+              }
+
               load(mode) {
                 try {
                   const saved = localStorage.getItem(this.KEYS[mode]);
@@ -491,22 +667,58 @@
                 catch (e) { console.warn('Storage write error:', e); }
               }
 
+              /** 自己ベスト */
+              getPB(mode) {
+                let pb = 0;
+                try { pb = Number(localStorage.getItem(this.PB_KEYS[mode])) || 0; } catch (e) {}
+                for (const e of (this.data[mode] || [])) if (e.isUser && e.score > pb) pb = e.score;
+                return pb;
+              }
+              setPB(mode, score) {
+                try { localStorage.setItem(this.PB_KEYS[mode], String(score)); } catch (e) {}
+              }
+
+              /** 次の目標：自己ベスト → 100位 → 50位 → 20位 → 10位 → 1位（超えているものは無視） */
+              getTarget(mode, score) {
+                const list = this.getList(mode);
+                const pb = this.getPB(mode);
+                const cands = [];
+                if (pb > 0) cands.push({ label: '自己ベスト', value: pb });
+                for (const r of [100, 50, 20, 10, 1]) {
+                  if (list.length >= r) {
+                    const v = list[r - 1].score;
+                    if (v > pb) cands.push({ label: `${r}位`, value: v });
+                  }
+                }
+                for (const c of cands) if (c.value > score) return c;
+                return null;
+              }
+
               submitScore(mode, name, gates, score) {
                 if (score <= 0 && gates <= 0) return null;
                 const cleanName = (name || 'Steve').trim().slice(0, 16) || 'Steve';
                 const now = Date.now();
-                const entry = { name: cleanName, gates, score, isUser: true, clientId: this.clientId, timestamp: now };
-                const list = this.data[mode];
+                const cid = this.clientId;
+                const entry = { name: cleanName, gates, score, isUser: true, clientId: cid, timestamp: now };
+                let list = this.data[mode];
                 list.push(entry);
                 list.sort(byScore);
+                let mine = 0;
+                list = list.filter((e) => {
+                  if (!e.isUser) return true;
+                  mine += 1;
+                  return mine <= OWN_KEEP;
+                });
                 this.data[mode] = list.slice(0, 100);
+                this.setPB(mode, Math.max(this.getPB(mode), score));
                 this.save(mode, this.data[mode]);
 
                 if (this.onlineEnabled && this.db) {
                   const api = window.__FIREBASE_API__;
-                  const docId = `${this.clientId}_${now}_${Math.floor(Math.random() * 1000)}`;
+                  const docId = `${cid}_${now}_${Math.floor(Math.random() * 1000)}`;
                   const docRef = api.doc(this.db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', `ranking_${mode}`, docId);
-                  api.setDoc(docRef, { name: cleanName, gates, score, clientId: this.clientId, timestamp: now })
+                  api.setDoc(docRef, { name: cleanName, gates, score, clientId: cid, timestamp: now })
+                    .then(() => this.trimOwnRecords(mode))
                     .catch((err) => console.warn('Firestore score submit failed:', err));
                 }
 
@@ -522,13 +734,41 @@
               getList(mode) { return this.data[mode] || []; }
 
               resetLocal() {
-                localStorage.removeItem(this.KEYS.normal);
-                localStorage.removeItem(this.KEYS.hard);
-                this.data.normal = [];
-                this.data.hard = [];
+                try {
+                  localStorage.removeItem(this.KEYS.normal);
+                  localStorage.removeItem(this.KEYS.hard);
+                  localStorage.removeItem(this.PB_KEYS.normal);
+                  localStorage.removeItem(this.PB_KEYS.hard);
+                } catch (e) {}
+                this.data.normal = this.data.normal.filter(e => !e.isUser);
+                this.data.hard = this.data.hard.filter(e => !e.isUser);
               }
             }
             const rankingManager = new RankingManager();
+
+            // ========================================================================
+            // 2.5 実績
+            // ========================================================================
+            const MILESTONES = [50, 100, 125, 150, 200];
+            const Achievements = {
+              KEY: 'kunekune_ach_v1',
+              data: { normal: {}, hard: {} },
+              load() {
+                try {
+                  const s = JSON.parse(localStorage.getItem(this.KEY) || 'null');
+                  if (s && typeof s === 'object') { this.data.normal = s.normal || {}; this.data.hard = s.hard || {}; }
+                } catch (e) {}
+              },
+              save() { try { localStorage.setItem(this.KEY, JSON.stringify(this.data)); } catch (e) {} },
+              unlock(mode, n) {
+                if (this.data[mode][n]) return false;
+                this.data[mode][n] = Date.now();
+                this.save();
+                return true;
+              },
+              count() { return Object.keys(this.data.normal).length + Object.keys(this.data.hard).length; }
+            };
+            Achievements.load();
 
             // ========================================================================
             // 3. 定数・状態
@@ -559,14 +799,17 @@
               gateZList: [],
               nextGateZ: 1,
               lastWoodPos: -1,
+              lastRowType: 'B',      // NORMAL配置の直前タイプ: A | B | L | R
               currentTargetZ: 1,
               speedBoostTimer: 0,
+              skyG: 0, nightF: 0, ambientTimer: 2,
               keys: { left: false, right: false }
             };
 
             const $ = (id) => document.getElementById(id);
             const getLaneWidth = () => (state.mode === 'normal' ? 3 : 5);
-            const initialLimit = () => (state.mode === 'hard' ? 2.5 : 2.0);
+            const initialLimit = () => 2.0;
+            const calcTimeLimit = (gates) => Math.max(0.5, Number((2.0 - Math.floor(gates / 10) * 0.1).toFixed(1)));
 
             // ========================================================================
             // 4. Three.js シーン
@@ -578,10 +821,19 @@
             renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
             $('canvas-container').appendChild(renderer.domElement);
 
-            scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
+            scene.add(ambientLight);
             const dirLight = new THREE.DirectionalLight(0xffffff, 0.55);
             dirLight.position.set(6, 14, -8);
             scene.add(dirLight);
+
+            // 松明用ポイントライト（手前の松明に付け替えて使い回す）
+            const torchLights = [];
+            for (let i = 0; i < 3; i++) {
+              const L = new THREE.PointLight(0xffa55a, 0, 9, 1.6);
+              scene.add(L);
+              torchLights.push(L);
+            }
 
             function createBlockTexture(baseHex, noiseHex, borderHex) {
               const canvas = document.createElement('canvas');
@@ -607,7 +859,6 @@
 
             const materials = {
               normal: {
-                sky: 0x87ceeb, fog: 0x87ceeb,
                 floor: mat('#5a8f3d', '#4c7a32', '#3f6828'),
                 outerWall: mat('#a8a8a8', '#8f8f8f', '#6e6e6e'),
                 stoneWall: mat('#6e6e6e', '#575757', '#3f3f3f'),
@@ -625,9 +876,29 @@
             const geoFloorTile = new THREE.BoxGeometry(1, 1, 1);
             const geoOuterWall = new THREE.BoxGeometry(1, 3.5, 1);
             const geoStoneWall = new THREE.BoxGeometry(PHYSICS.STONE_WALL_WIDTH, 1.5, 0.36);
+            const geoStoneLink = new THREE.BoxGeometry(1 - PHYSICS.STONE_WALL_WIDTH, 1.5, 0.36); // 石柵どうしをつなぐ
             const geoWoodFence = new THREE.BoxGeometry(PHYSICS.WOOD_FENCE_WIDTH, 1.5, 0.25);
             const geoSpeedPanel = new THREE.BoxGeometry(0.92, 0.06, 0.92);
             const matSpeedPanel = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+            // 松明
+            const geoTorchStick = new THREE.BoxGeometry(0.08, 0.35, 0.08);
+            const geoTorchFlame = new THREE.BoxGeometry(0.16, 0.2, 0.16);
+            const matTorchStick = new THREE.MeshLambertMaterial({ color: 0x5b3a1a });
+            const matTorchFlame = new THREE.MeshBasicMaterial({ color: 0xffa733 });
+            const glowTex = (() => {
+              const c = document.createElement('canvas');
+              c.width = c.height = 64;
+              const x = c.getContext('2d');
+              const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+              g.addColorStop(0, 'rgba(255,190,100,1)');
+              g.addColorStop(0.35, 'rgba(255,150,60,0.45)');
+              g.addColorStop(1, 'rgba(255,120,30,0)');
+              x.fillStyle = g;
+              x.fillRect(0, 0, 64, 64);
+              return new THREE.CanvasTexture(c);
+            })();
+            const glowMat = new THREE.SpriteMaterial({ map: glowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
 
             const worldGroup = new THREE.Group();
             scene.add(worldGroup);
@@ -646,32 +917,102 @@
 
             const renderedRows = new Map();
 
-            function applyThemeVisuals() {
-              const theme = materials[state.mode];
-              scene.background = new THREE.Color(theme.sky);
-              scene.fog = new THREE.Fog(theme.fog, 8, 34);
-              guideMat.color.setHex(state.mode === 'normal' ? 0x34d399 : 0xf87171);
+            // ---- 時間帯（朝→夕方→夜）----
+            const SKY_KEYS = [
+              { sky: 0x87ceeb, fog: 0x9bd6f0, amb: 0.72, dir: 0.55, dirCol: 0xffffff },  // 朝
+              { sky: 0xf08a4b, fog: 0xd98a5e, amb: 0.52, dir: 0.42, dirCol: 0xffb070 },  // 夕方
+              { sky: 0x050816, fog: 0x070b1c, amb: 0.16, dir: 0.06, dirCol: 0x6677aa }   // 夜
+            ];
+            const tmpCol = new THREE.Color();
+            function updateSky(g) {
+              let i, j, t = 0;
+              if (g <= 45) { i = j = 0; }
+              else if (g < 55) { i = 0; j = 1; t = (g - 45) / 10; }
+              else if (g <= 95) { i = j = 1; }
+              else if (g < 105) { i = 1; j = 2; t = (g - 95) / 10; }
+              else { i = j = 2; }
+              t = t * t * (3 - 2 * t);
+              const A = SKY_KEYS[i], B = SKY_KEYS[j];
+              if (!(scene.background && scene.background.isColor)) scene.background = new THREE.Color();
+              if (!scene.fog) scene.fog = new THREE.Fog(0x87ceeb, 8, 34);
+              scene.background.setHex(A.sky).lerp(tmpCol.setHex(B.sky), t);
+              scene.fog.color.setHex(A.fog).lerp(tmpCol.setHex(B.fog), t);
+              ambientLight.intensity = A.amb + (B.amb - A.amb) * t;
+              dirLight.intensity = A.dir + (B.dir - A.dir) * t;
+              dirLight.color.setHex(A.dirCol).lerp(tmpCol.setHex(B.dirCol), t);
+              state.nightF = (i === 1 && j === 2) ? t : (i === 2 ? 1 : 0);
+            }
 
+            function applyThemeVisuals() {
               const hard = state.mode === 'hard';
+              guideMat.color.setHex(hard ? 0xf87171 : 0x34d399);
+              if (hard) {
+                const theme = materials.hard;
+                scene.background = new THREE.Color(theme.sky);
+                scene.fog = new THREE.Fog(theme.fog, 8, 34);
+                ambientLight.intensity = 0.72;
+                dirLight.intensity = 0.55;
+                dirLight.color.setHex(0xffffff);
+                state.nightF = 0;
+              } else {
+                state.skyG = 0;
+                updateSky(0);
+              }
               for (const el of [$('hud-bar'), $('main-card')]) {
                 el.classList.toggle('mc-panel-hard', hard);
                 el.classList.toggle('mc-panel', !hard);
               }
             }
 
+            function updateTorchEffects(time) {
+              const night = state.mode === 'normal' ? state.nightF : 0;
+              const flick = 0.9 + 0.1 * Math.sin(time * 0.012) + 0.05 * Math.sin(time * 0.031);
+              glowMat.opacity = 0.55 * night * flick;
+              let n = 0;
+              const baseZ = Math.floor(state.z) - 1;
+              for (let z = baseZ; z <= baseZ + 22 && n < torchLights.length; z++) {
+                const r = state.rows.get(z);
+                if (r && r.torch) {
+                  const L = torchLights[n++];
+                  L.position.set(0, 1.95, -z);
+                  L.intensity = 1.5 * night * flick;
+                }
+              }
+              for (; n < torchLights.length; n++) torchLights[n].intensity = 0;
+            }
+
             // ========================================================================
             // 5. コース生成
             // ========================================================================
+            const PAT_A = ['stone', 'wood', 'stone'];
+            const PAT_B = ['wood', 'stone', 'wood'];
+            const PAT_R = ['stone', 'stone', 'wood'];  // 右側にしか隙間なし
+            const PAT_L = ['wood', 'stone', 'stone'];  // 左側にしか隙間なし
+
             function ensureGeneratedUpTo(targetMaxZ) {
               const width = getLaneWidth();
               while (state.nextGateZ <= targetMaxZ) {
                 const gateZ = state.nextGateZ;
                 const gateIndex = state.gateZList.length;
+                const gateNo = gateIndex + 1;
                 state.gateZList.push(gateZ);
 
                 let pattern;
                 if (state.mode === 'normal') {
-                  pattern = (gateIndex % 2 === 0) ? ['stone', 'wood', 'stone'] : ['wood', 'stone', 'wood'];
+                  const last = state.lastRowType;
+                  // 50本目〜：片側のみの配置。直前がB(木・石・木)の場合は隙間位置が被るため出さない
+                  if (gateIndex >= 49 && last !== 'B' && Math.random() < 0.45) {
+                    let type = Math.random() < 0.5 ? 'L' : 'R';
+                    if (last === 'L') type = 'R';
+                    else if (last === 'R') type = 'L';
+                    pattern = (type === 'R' ? PAT_R : PAT_L).slice();
+                    state.lastRowType = type;
+                  } else {
+                    // 片側行の直後・A直後以外はA、それ以外は交互
+                    const useB = (last === 'A');
+                    pattern = (useB ? PAT_B : PAT_A).slice();
+                    state.lastRowType = useB ? 'B' : 'A';
+                  }
                 } else {
                   pattern = new Array(width).fill('stone');
                   const candidates = [];
@@ -680,16 +1021,22 @@
                   state.lastWoodPos = woodPos;
                   pattern[woodPos] = 'wood';
                 }
-                state.rows.set(gateZ, { type: 'gate', pattern, boostCol: -1 });
 
-                const isOver100 = gateIndex >= 99 || state.gatesCleared >= 100;
+                const torch = state.mode === 'normal' && gateNo >= 101 && (gateNo < 125 || gateNo % 2 === 1);
+                state.rows.set(gateZ, { type: 'gate', pattern, boostCol: -1, torch });
+
+                const isOver100 = gateIndex >= 99;
                 let gapSpaces;
                 if (state.mode === 'hard') gapSpaces = isOver100 ? (Math.random() < 0.5 ? 2 : 3) : 3;
                 else gapSpaces = isOver100 ? (Math.random() < 0.5 ? 1 : 2) : 2;
                 const nextGateZ = gateZ + gapSpaces + 1;
 
-                const boostChance = state.mode === 'hard' ? 0.20 : 0.05;
-                const boostCol = (isOver100 && Math.random() < boostChance) ? Math.floor(Math.random() * width) : -1;
+                let boostChance = 0;
+                if (state.mode === 'hard') boostChance = gateIndex >= 99 ? 0.20 : 0;
+                else if (gateIndex >= 149) boostChance = 0.20;
+                else if (gateIndex >= 124) boostChance = 0.10;
+                else if (gateIndex >= 99) boostChance = 0.05;
+                const boostCol = (boostChance > 0 && Math.random() < boostChance) ? Math.floor(Math.random() * width) : -1;
 
                 for (let z = gateZ + 1; z < nextGateZ; z++) {
                   state.rows.set(z, { type: 'empty', pattern: null, boostCol });
@@ -747,12 +1094,33 @@
                     const m = new THREE.Mesh(geoStoneWall, theme.stoneWall);
                     m.position.set(i - offset, 0.75, 0);
                     group.add(m);
+                    // 隣も石柵なら間をつなぐ
+                    if (i < width - 1 && pattern[i + 1] === 'stone') {
+                      const link = new THREE.Mesh(geoStoneLink, theme.stoneWall);
+                      link.position.set(i + 0.5 - offset, 0.75, 0);
+                      group.add(link);
+                    }
                   } else if (type === 'wood') {
                     const m = new THREE.Mesh(geoWoodFence, theme.woodFence);
                     m.position.set(i - offset, 0.75, 0);
                     group.add(m);
                   }
                 }
+              }
+
+              // 夜の松明（真ん中の柵の上）
+              if (rowData && rowData.torch) {
+                const mx = Math.floor(width / 2) - offset;
+                const stick = new THREE.Mesh(geoTorchStick, matTorchStick);
+                stick.position.set(mx, 1.675, 0);
+                group.add(stick);
+                const flame = new THREE.Mesh(geoTorchFlame, matTorchFlame);
+                flame.position.set(mx, 1.95, 0);
+                group.add(flame);
+                const glow = new THREE.Sprite(glowMat);
+                glow.scale.set(3.4, 3.4, 1);
+                glow.position.set(mx, 2.0, 0);
+                group.add(glow);
               }
 
               worldGroup.add(group);
@@ -785,6 +1153,7 @@
               state.gateZList = [];
               state.nextGateZ = 1;
               state.lastWoodPos = -1;
+              state.lastRowType = 'B';
             }
 
             // ========================================================================
@@ -825,6 +1194,9 @@
               state.bonusActive = false;
               state.frontHitThisGate = false;
               state.currentTargetZ = 1;
+              state.ambientTimer = 1.5;
+              clearCelebration();
+              $('milestone-layer').innerHTML = '';
               prepareCoursePreview();
 
               state.status = 'RUNUP';
@@ -867,6 +1239,21 @@
               overlay.classList.remove('flash-hit');
               void overlay.offsetWidth;
               overlay.classList.add('flash-hit');
+            }
+
+            function triggerGoldFx() {
+              const el = $('fx-gold');
+              el.classList.remove('play');
+              void el.offsetWidth;
+              el.classList.add('play');
+            }
+
+            function showMilestone(n, isNew) {
+              const wrap = document.createElement('div');
+              wrap.className = 'milestone-pop text-center';
+              wrap.innerHTML = `<div>${n}本 通過！</div>` + (isNew ? '<div class="milestone-sub">🏆 実績解放！</div>' : '');
+              $('milestone-layer').appendChild(wrap);
+              wrap.addEventListener('animationend', () => wrap.remove());
             }
 
             function stepSimulation(dt) {
@@ -975,10 +1362,19 @@
               state.score += Math.round(earned);
               sound.playPass(state.streak);
 
-              const steps = Math.floor(state.gatesCleared / 10);
-              state.timeLimit = state.mode === 'hard'
-                ? Math.max(1.0, Number((2.5 - steps * 0.1).toFixed(1)))
-                : Math.max(0.5, Number((2.0 - steps * 0.1).toFixed(1)));
+              if (state.bonusActive) {
+                triggerGoldFx();
+                sound.playBonus();
+              }
+
+              if (MILESTONES.includes(state.gatesCleared)) {
+                const isNew = Achievements.unlock(state.mode, state.gatesCleared);
+                showMilestone(state.gatesCleared, isNew);
+                sound.playMilestone();
+                if (isNew) updateAchCount();
+              }
+
+              state.timeLimit = calcTimeLimit(state.gatesCleared);
 
               const nextGateZ = state.gateZList[state.gatesCleared];
               state.currentTargetZ = nextGateZ !== undefined ? nextGateZ : state.currentTargetZ + (state.mode === 'hard' ? 4 : 3);
@@ -989,6 +1385,7 @@
             function handleGameOver() {
               state.status = 'GAMEOVER';
               sound.playGameOver();
+              state.speedBoostTimer = 0;
 
               $('touch-controls').classList.add('hidden');
               $('overlay-screen').classList.remove('hidden');
@@ -996,13 +1393,66 @@
               $('result-score').textContent = `${state.score.toLocaleString()} ポイント`;
               $('result-gates').textContent = `${state.gatesCleared} 本`;
 
+              const prevPB = rankingManager.getPB(state.mode);
               const rank = rankingManager.submitScore(state.mode, state.playerName, state.gatesCleared, state.score);
-              $('result-rank-msg').textContent = rank
+              let msg = rank
                 ? `🎉 ${state.mode.toUpperCase()} ランキング 第 ${rank} 位にランクイン！`
                 : '記録を保存しました！（次の挑戦でTOP100を目指そう）';
+              if (state.score > 0 && state.score > prevPB && prevPB > 0) msg += ' 🎊 自己ベスト更新！';
+              $('result-rank-msg').textContent = msg;
+
+              celebrate(rank);
 
               $('btn-start').textContent = '↻ もう一度挑戦 (Spaceキー)';
               updateHUD();
+            }
+
+            // ---- TOP10 祝福演出 ----
+            let celebToken = 0;
+            function clearCelebration() {
+              celebToken++;
+              $('celebration-layer').innerHTML = '';
+              $('result-celebrate').className = 'hidden';
+              $('gameover-box').classList.remove('box-gold', 'box-silver', 'box-bronze', 'box-top10');
+            }
+
+            function celebrate(rank) {
+              clearCelebration();
+              if (!rank || rank > 10) return;
+              const cls = rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? 'bronze' : 'top10';
+              const text = rank === 1 ? '👑 第1位 おめでとう！！ 👑'
+                : rank === 2 ? '🥈 第2位 入賞！！ 🥈'
+                : rank === 3 ? '🥉 第3位 入賞！！ 🥉'
+                : `🎊 TOP10 ランクイン！ (${rank}位) 🎊`;
+              const banner = $('result-celebrate');
+              banner.className = `mb-3 py-2 px-3 rounded-xl font-extrabold text-lg sm:text-2xl celebrate-banner celebrate-${cls}`;
+              banner.textContent = text;
+              $('gameover-box').classList.add(`box-${cls}`);
+
+              const palettes = {
+                gold: ['#fde047', '#facc15', '#f59e0b', '#fff7ae'],
+                silver: ['#e5e7eb', '#9ca3af', '#f9fafb', '#cbd5e1'],
+                bronze: ['#fb923c', '#c2410c', '#fed7aa', '#ea580c'],
+                top10: ['#34d399', '#38bdf8', '#f472b6', '#fde047', '#a78bfa']
+              };
+              const colors = palettes[cls];
+              const count = rank === 1 ? 130 : rank <= 3 ? 90 : 60;
+              const layer = $('celebration-layer');
+              for (let i = 0; i < count; i++) {
+                const el = document.createElement('div');
+                el.className = 'confetti';
+                el.style.left = `${Math.random() * 100}%`;
+                el.style.width = `${6 + Math.random() * 8}px`;
+                el.style.height = `${10 + Math.random() * 12}px`;
+                el.style.background = colors[Math.floor(Math.random() * colors.length)];
+                el.style.animationDuration = `${2.6 + Math.random() * 2.8}s`;
+                el.style.animationDelay = `${Math.random() * 1.6}s`;
+                el.style.setProperty('--dx', `${(Math.random() - 0.5) * 240}px`);
+                layer.appendChild(el);
+              }
+              sound.playFanfare(rank);
+              const token = celebToken;
+              setTimeout(() => { if (token === celebToken) layer.innerHTML = ''; }, 8000);
             }
 
             function syncCameraAndGuide() {
@@ -1013,7 +1463,7 @@
             }
 
             // ========================================================================
-            // 8. HUD・ランキング描画
+            // 8. HUD・ランキング・実績 描画
             // ========================================================================
             function updateHUD() {
               $('hud-score').textContent = state.score.toLocaleString();
@@ -1026,6 +1476,9 @@
               if (showBadge) {
                 $('hud-streak-count').textContent = state.mode === 'hard' ? '2倍 (連続加算なし)' : `2倍 / +${state.streak * 15}pt`;
               }
+
+              // スピードアップ中の水色エフェクト
+              $('fx-speed').classList.toggle('active', state.speedBoostTimer > 0 && (state.status === 'PLAYING' || state.status === 'RUNUP'));
 
               $('hud-limit-label').textContent = `${state.timeLimit.toFixed(1)}s`;
               const timerEl = $('hud-timer');
@@ -1049,9 +1502,37 @@
               const targetBar = $('hud-rank-target-bar');
               targetBar.classList.toggle('hidden', !state.showFirstTarget);
               if (state.showFirstTarget) {
-                const diff = Math.max(0, rankingManager.getTopScore(state.mode) - state.score);
-                $('hud-points-to-first').textContent = diff === 0 ? '0 (現在1位！)' : diff.toLocaleString();
+                const tgt = rankingManager.getTarget(state.mode, state.score);
+                let html;
+                if (tgt) {
+                  html = `（${tgt.label}まであと <span class="font-bold text-amber-400">${(tgt.value - state.score).toLocaleString()}</span> ポイント）`;
+                } else if (rankingManager.getList(state.mode).length > 0 || rankingManager.getPB(state.mode) > 0) {
+                  html = '（👑 現在1位！）';
+                } else {
+                  html = '（記録なし — まずは1位を目指そう！）';
+                }
+                const box = $('hud-target-text');
+                if (box.dataset.v !== html) { box.dataset.v = html; box.innerHTML = html; }
               }
+            }
+
+            function updateAchCount() {
+              $('ach-count').textContent = `${Achievements.count()}/${MILESTONES.length * 2}`;
+            }
+
+            function renderAchievements() {
+              $('ach-list').innerHTML = ['normal', 'hard'].map((mode) => {
+                const d = Achievements.data[mode];
+                const cnt = Object.keys(d).length;
+                const items = MILESTONES.map((n) => {
+                  const ts = d[n];
+                  return ts
+                    ? `<div class="flex items-center justify-between px-3 py-2 rounded-lg bg-amber-950/60 border border-amber-500"><span class="font-bold text-amber-300">✅ ${n}本 通過</span><span class="text-[11px] text-zinc-400">${new Date(ts).toLocaleDateString('ja-JP')}</span></div>`
+                    : `<div class="flex items-center justify-between px-3 py-2 rounded-lg bg-zinc-900/80 border border-zinc-700 opacity-60"><span class="font-bold text-zinc-400">🔒 ${n}本 通過</span><span class="text-[11px] text-zinc-500">未達成</span></div>`;
+                }).join('');
+                const title = mode === 'normal' ? '<span class="text-emerald-400">NORMAL</span>' : '<span class="text-red-400">HARD (鬼畜)</span>';
+                return `<div class="p-3 rounded-xl bg-zinc-900/90 border border-zinc-700"><div class="flex justify-between font-extrabold mb-2">${title}<span class="text-zinc-300 text-xs">${cnt}/${MILESTONES.length}</span></div><div class="space-y-1.5">${items}</div></div>`;
+              }).join('');
             }
 
             function escapeHtml(str) {
@@ -1107,10 +1588,11 @@
             // ========================================================================
             function bindEvents() {
               $('input-player-name').value = state.playerName;
+              updateAchCount();
 
               const openModal = (id) => { const m = $(id); m.classList.remove('hidden'); m.classList.add('flex'); };
               const closeModal = (id) => { const m = $(id); m.classList.add('hidden'); m.classList.remove('flex'); };
-              const anyModalOpen = () => ['ranking-modal', 'settings-modal', 'rules-modal'].some(id => !$(id).classList.contains('hidden'));
+              const anyModalOpen = () => ['ranking-modal', 'settings-modal', 'rules-modal', 'ach-modal'].some(id => !$(id).classList.contains('hidden'));
 
               window.addEventListener('keydown', (e) => {
                 if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
@@ -1174,6 +1656,8 @@
 
               $('btn-open-ranking').addEventListener('click', () => { renderRankingList(state.mode); openModal('ranking-modal'); });
               $('btn-close-ranking').addEventListener('click', () => closeModal('ranking-modal'));
+              $('btn-open-ach').addEventListener('click', () => { renderAchievements(); openModal('ach-modal'); });
+              $('btn-close-ach').addEventListener('click', () => closeModal('ach-modal'));
               $('btn-open-rules').addEventListener('click', () => openModal('rules-modal'));
               $('btn-close-rules').addEventListener('click', () => closeModal('rules-modal'));
               $('btn-open-settings').addEventListener('click', () => openModal('settings-modal'));
@@ -1200,8 +1684,21 @@
             }
 
             // ========================================================================
-            // 10. メインループ
+            // 10. 環境音・メインループ
             // ========================================================================
+            function updateAmbientSound(dt) {
+              if (state.mode !== 'normal' || sound.muted) return;
+              if (state.status !== 'RUNUP' && state.status !== 'PLAYING') return;
+              state.ambientTimer -= dt;
+              if (state.ambientTimer > 0) return;
+              state.ambientTimer = 1.0 + Math.random() * 2.6;
+              const g = state.skyG;
+              // 朝は小鳥、夕方は混在、夜は虫
+              const birdProb = g < 45 ? 1 : g < 95 ? 0.5 : g < 105 ? 0.2 : 0;
+              if (Math.random() < birdProb) sound.playBird();
+              else sound.playCricket();
+            }
+
             let lastTimestamp = 0;
             function animate(timestamp) {
               requestAnimationFrame(animate);
@@ -1213,6 +1710,14 @@
               const subSteps = 3;
               const subDt = Math.min(rawDt, 0.05) / subSteps;
               for (let i = 0; i < subSteps; i++) stepSimulation(subDt);
+
+              const vdt = Math.min(rawDt, 0.1);
+              if (state.mode === 'normal') {
+                state.skyG += (state.gatesCleared - state.skyG) * (1 - Math.exp(-vdt * 2.5));
+                updateSky(state.skyG);
+              }
+              updateTorchEffects(timestamp);
+              updateAmbientSound(vdt);
 
               renderer.render(scene, camera);
             }
